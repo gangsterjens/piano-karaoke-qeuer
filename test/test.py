@@ -1,6 +1,6 @@
 import streamlit as st
 
-from src.lyrics import get_lyrics
+from src.lyrics import get_karaoke_lyrics
 
 st.title("Lyrics Fetcher")
 
