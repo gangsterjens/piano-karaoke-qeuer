@@ -1,16 +1,10 @@
-import streamlit as st
-import lyricsgenius
+from lyricsgenius import Genius
+from dotenv import load_dotenv
+import os
 
-def get_g_lyrics(access_token, song, artist=None):
-  # Replace this with your actual token
 
-  genius = lyricsgenius.Genius(access_token)
-
-  # Search and print lyrics
-  if artist is not None:
-    song = genius.search_song(song, artist)
-  else:
-    song = genius.search_song(song)
-
-  tekst = song.lyrics.split('Lyrics')[-1]
-  return tekst
+token = 'nCjV3rNQGRaIhhL8-5MctDz-3YzLW-JGiuzA2zLYodPfXVQ_InPpCj0EMtA5jnik'
+genius = Genius(token)
+artist = genius.search_artist('Andy Shauf')
+print(artist)
+artist.save_lyrics()
