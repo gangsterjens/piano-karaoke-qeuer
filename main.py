@@ -27,14 +27,14 @@ if not uid:
 
 user_uuid = uid
 request_uuid = str(uuid.uuid4())
-st.markdown("# Påmelding Karaoke - Broker! ")
+st.markdown("# Sangrequester! ")
 
-st.markdown(" ## Endelig kan du være den fulle jævelen som har så lyst å stjele showet fra mannen bak pianoet på pianobar, når vi kjører live-karakoe")
+st.markdown(" ## Finn sangen du ønsker at en av oss skal spille!")
             
 st.info("""
-            Velg enten fra listen av sanger vi vet vi kan, eller kom med forslag til sanger (men er mulig vi ikke kan den) \n
-            Kom gjerne opp til oss og spør om vi kan sangen!             \n
-            Appen her er ganske fersk også, så om den failer, kom og si ifra!
+            Velg enten fra listen av sanger vi vet vi kan, \n
+            eller kom med forslag til sanger (men er mulig vi ikke kan den) 
+            
 """
        )
             
