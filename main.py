@@ -132,9 +132,8 @@ def session_page(session: dict):
     st.markdown(
         """
         <div class="pk-notice">
-        Velg enten fra listen av sanger vi vet vi kan, eller kom med forslag til sanger
-        (men er mulig vi ikke kan den). Kom gjerne opp til oss og spør om vi kan sangen!
-        Appen her er ganske fersk også, så om den failer, kom og si ifra!
+        Velg enten fra listen av sanger vi vet vi kan,
+        eller kom med forslag til sanger (men er mulig vi ikke kan den).
         </div>
         """,
         unsafe_allow_html=True,
