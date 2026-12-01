@@ -1,127 +1,175 @@
-import streamlit as st
-from supabase import create_client, Client
-import datetime
-import time 
 import pandas as pd
-#import config as sst # for local dev
-from src import upload_playlist as up
-# Initialize connection.
-# Uses st.cache_resource to only run once.
-st.markdown("# Admin page <3")
+import streamlit as st
+
+from src import auth
+from src.db import KaraokeDB, slugify
+from src.spotify import SpotifyClient, SpotifyError
+
+st.set_page_config(page_title="Admin - Piano Karaoke", page_icon="🔐", layout="wide")
+
+URL = st.secrets["API_URL"]
+KEY = st.secrets["API_KEY"]
+# Base URL of the guest-facing app (main.py's deployment). Set this in
+# secrets once that app's URL is known, so shareable links are complete.
+GUEST_APP_URL = st.secrets.get("GUEST_APP_URL", "")
 
 
-sb = up.CreatePlaylist(
-        api_key=st.secrets['API_KEY'],
-        api_url=st.secrets['API_URL'],
-        spotify_client_id=st.secrets['client_id'],
-        spotify_client_secret=st.secrets['client_secret']
+def guest_link(slug: str) -> str:
+    if GUEST_APP_URL:
+        return f"{GUEST_APP_URL.rstrip('/')}/{slug}"
+    return f"/{slug}  (legg til GUEST_APP_URL i secrets for en full lenke)"
+
+
+client = auth.require_login(URL, KEY)
+if client is None:
+    st.stop()
+
+user = auth.current_user()
+db = KaraokeDB(client)
+
+header_col, logout_col = st.columns([5, 1])
+header_col.markdown(f"# Admin — {user['display_name']}")
+if logout_col.button("Logg ut"):
+    auth.sign_out()
+    st.rerun()
+
+if user["must_change_password"]:
+    st.warning("Du må bytte passord før du kan fortsette.")
+    new_pw = st.text_input("Nytt passord", type="password")
+    new_pw2 = st.text_input("Gjenta nytt passord", type="password")
+    if st.button("Bytt passord"):
+        if len(new_pw) < 8:
+            st.error("Passordet må være minst 8 tegn.")
+        elif new_pw != new_pw2:
+            st.error("Passordene er ikke like.")
+        else:
+            auth.change_password(client, new_pw)
+            st.success("Passord byttet!")
+            st.rerun()
+    st.stop()
+
+tab_sessions, tab_new, tab_playlist, tab_queue = st.tabs(
+    ["Mine sesjoner", "Ny sesjon", "Spilleliste", "Kø"]
+)
+
+with tab_sessions:
+    sessions = db.list_sessions()
+    if not sessions:
+        st.write("Ingen sesjoner enda. Lag en under 'Ny sesjon'.")
+    for s in sessions:
+        st.markdown("---")
+        c1, c2, c3 = st.columns([3, 4, 2])
+        creator = s["profiles"]["display_name"] if s.get("profiles") else "?"
+        c1.markdown(f"### {s['title']}")
+        c1.caption(f"Laget av {creator}")
+        c2.code(guest_link(s["slug"]))
+        is_open = c3.toggle("Åpen", value=s["is_open"], key=f"open_{s['id']}")
+        if is_open != s["is_open"]:
+            db.set_session_open(s["id"], is_open)
+            st.rerun()
+
+with tab_new:
+    title = st.text_input("Navn på sesjon (f.eks. 'Norefjell 26')")
+    if title:
+        st.caption(f"Endepunkt blir: /{slugify(title)}")
+    if st.button("Opprett sesjon", disabled=not title):
+        session = db.create_session(title, created_by=user["id"])
+        st.success(f"Sesjon '{session['title']}' opprettet på /{session['slug']}")
+        st.rerun()
+
+with tab_playlist:
+    sessions = db.list_sessions()
+    if not sessions:
+        st.write("Lag en sesjon først, under 'Ny sesjon'.")
+    else:
+        options = {s["id"]: s["title"] for s in sessions}
+        selected_id = st.selectbox(
+            "Velg sesjon", options=list(options.keys()), format_func=lambda i: options[i], key="playlist_session"
+        )
+        selected = next(s for s in sessions if s["id"] == selected_id)
+
+        spotify = SpotifyClient(st.secrets["client_id"], st.secrets["client_secret"])
+
+        sub_new, sub_existing, sub_refresh = st.tabs(["Last opp ny", "Velg fra tidligere", "Oppdater nåværende"])
+
+        with sub_new:
+            url_in = st.text_input("Spotify-lenke til spilleliste")
+            if st.button("Hent og sett som aktiv", key="upload_new"):
+                try:
+                    playlist_id = SpotifyClient.extract_playlist_id(url_in)
+                    playlist = spotify.get_playlist(playlist_id)
+                    db.save_playlist_snapshot(selected_id, playlist)
+                    db.upsert_saved_playlist(user["id"], playlist)
+                    st.success(f"'{playlist['name']}' ({playlist['track_count']} sanger) er nå aktiv for {selected['title']}")
+                except SpotifyError as e:
+                    st.error(str(e))
+
+        with sub_existing:
+            saved = db.list_saved_playlists(user["id"])
+            if not saved:
+                st.write("Du har ikke lastet opp noen spillelister enda.")
+            else:
+                saved_options = {p["id"]: f"{p['name']} ({p['track_count']} sanger)" for p in saved}
+                pick_id = st.selectbox(
+                    "Velg spilleliste", options=list(saved_options.keys()), format_func=lambda i: saved_options[i], key="pick_saved"
+                )
+                if st.button("Sett som aktiv", key="use_saved"):
+                    picked = next(p for p in saved if p["id"] == pick_id)
+                    try:
+                        playlist = spotify.get_playlist(picked["spotify_playlist_id"])
+                        db.save_playlist_snapshot(selected_id, playlist)
+                        st.success(f"'{playlist['name']}' er nå aktiv for {selected['title']}")
+                    except SpotifyError as e:
+                        st.error(str(e))
+
+        with sub_refresh:
+            if not selected.get("spotify_playlist_id"):
+                st.write("Denne sesjonen har ingen spilleliste enda.")
+            else:
+                st.write(f"Nåværende spilleliste-id: {selected['spotify_playlist_id']}")
+                if st.button("Hent siste endringer fra Spotify", key="refresh"):
+                    try:
+                        playlist = spotify.get_playlist(selected["spotify_playlist_id"])
+                        db.save_playlist_snapshot(selected_id, playlist)
+                        st.success(f"Oppdatert! {playlist['track_count']} sanger.")
+                    except SpotifyError as e:
+                        st.error(str(e))
+
+with tab_queue:
+    sessions = db.list_sessions()
+    if not sessions:
+        st.write("Lag en sesjon først, under 'Ny sesjon'.")
+    else:
+        options = {s["id"]: s["title"] for s in sessions}
+        selected_id = st.selectbox(
+            "Velg sesjon", options=list(options.keys()), format_func=lambda i: options[i], key="queue_session"
         )
 
+        queue = db.get_queue(selected_id)
+        if not queue:
+            st.write("Ingen i køen akkurat nå.")
+        else:
+            df = pd.DataFrame(queue).sort_values("created_at")
 
+            if st.button("Fjern alle"):
+                st.session_state["confirm_remove_all"] = True
+            if st.session_state.get("confirm_remove_all"):
+                st.error("Er du sikker på at du vil fjerne alle?")
+                if st.button("JA, fjern alle"):
+                    db.mark_all_played(selected_id)
+                    st.session_state["confirm_remove_all"] = False
+                    st.rerun()
 
-@st.cache_resource
-def init_connection():
-    url = st.secrets["API_URL"]
-    key = st.secrets["API_KEY"]
-    return create_client(
-        supabase_url=url, 
-        supabase_key= key)
-
-
-
-supabase = init_connection()
-queue_list = supabase.table("qeuer").select("*").eq("have_played", False).execute()
-
-t1, t2, t3 = st.tabs(['Kø', 'Legg til / Oppdater liste', 'Velg spilleliste'])
-
-with t1:
-    st.markdown('## Kø')
-    
-    st.markdown('### For å skille mellom fra liste eller andre forslag <br> ❌ = Custom, <br> ✅ = Liste', unsafe_allow_html=True)
-
-    if len(queue_list.data) > 0:
-        df = pd.DataFrame(queue_list.data)
-        df['created_at'] = pd.to_datetime(df['created_at'], format='%Y-%m-%dT%H:%M:%S', errors='coerce')
-        df = df.sort_values('created_at')
-        
-        if 'buttons_clicked' not in st.session_state:
-            st.session_state['buttons_clicked'] = set()
-        ### TEST ######################### Initialize session stategit 
-            st.session_state.confirm_remove_all = False
-
-    # Button to initiate the removal process
-
-        if st.button('Fjern alle'):
-            st.session_state.confirm_remove_all = True
-
-    # If the user clicked 'Fjern alle', show confirmation
-        if st.session_state.confirm_remove_all:
-            r1, r2 = st.columns(2)
-            r1.error("Er du sikker på at du vil fjerne alle?")
-            if r2.button("YES få bort skitn"):
-            # Execute the update query
-                supabase.table('qeuer').update({"have_played": True}).eq("have_played", False).execute()
-            # Reset confirmation state
-                st.session_state.confirm_remove_all = False
-                st.success("Alle oppføringer ble fjernet.")
-        ### TEST ########################
-        co1, co2, co3 = st.columns([3, 4, 2])
-        co1.markdown('## Navn')
-        co2.markdown(' ## Sang/ Artist')
-        co3.write('Fjern hvis sang ferdig / ikke møtt opp')
-        df = df[['uuid', 'name', 'song', 'artist', 'have_played', 'is_custom']]
-        for index, row in df.iterrows():
-            st.markdown("<hr>", unsafe_allow_html=True)
-            c1, c2, c3 = st.columns([3, 4, 2])
-            c1.write(f"{row['name']}")
-            custom_check = '✅' if row['is_custom'] == False else  '❌'    
-            c2.write(f" {row['song']} | {row['artist']} {custom_check}")
-        
-            # Use a unique key for each button
-            if c3.button('Fjern', key=row['uuid']):
-                st.session_state.buttons_clicked.add(row['uuid'])
-        
-        # After the loop, check session state and update the database
-        for uuid in st.session_state.buttons_clicked:
-            response = supabase.table('qeuer').update({"have_played": True}).eq("uuid", uuid).execute()
-            st.success(f"Updated row with uuid {uuid}")
-                # Optionally, remove uuid from session state after successful update
-            st.session_state.buttons_clicked.remove(uuid)
-            st.rerun()
-    else:
-        st.write('Ingen nummer i køen per nå')  
-        
-            
-with t2:
-    st.markdown("### Last opp / oppdater spilleliste")
-    
-    playlist_url = st.text_input('Legg inn delelink fra spotify her')
-    owner = st.selectbox('Velg hvem som skal laste opp', ['Øystein','Martin','Vebjørn'])
-    if st.button('Last opp'):
-        playlist_url = playlist_url.split('/')[-1].split('?')[0]
-        st.info(f'Lastet opp spilleliste med id: {playlist_url} for {owner}')
-        songs = sb.get_playlist_songs(playlist_url)
-        sb.add_playlist_to_db(songs, owner)
-        st.info(f'Lastet opp spilleliste med id: {playlist_url} for {owner}')
-
-
-with t3:
-    st.markdown("### Velg hvem som spiller")
-    users = sb.get_users()
-    current_owner = sb.get_current_owner()
-    st.markdown(f'Nåværende bruker på spilleliste er: **{current_owner}**', unsafe_allow_html=True)
-    current_user = st.selectbox('Hvem spiller?', users)
-    if st.button('Velg bruker'):
-        sb.set_new_owner(current_user)
-        st.info(f'Bruker {current_user} og dens spilleliste er valgt')
-        check_user = sb.get_current_owner()
-        st.success(f'✅ Nåværende bruker er {check_user}')
-        time.sleep(3)
-        st.rerun()
-        
-    
-
-
-
-    
-
+            co1, co2, co3 = st.columns([3, 4, 2])
+            co1.markdown("**Navn**")
+            co2.markdown("**Sang / artist**")
+            co3.write("✅ = liste, ❌ = forslag")
+            for _, row in df.iterrows():
+                st.markdown("<hr>", unsafe_allow_html=True)
+                c1, c2, c3 = st.columns([3, 4, 2])
+                c1.write(row["name"])
+                mark = "✅" if row["is_custom"] == False else "❌"
+                c2.write(f"{row['song']} | {row['artist']} {mark}")
+                if c3.button("Fjern", key=f"remove_{row['uuid']}"):
+                    db.mark_played(row["uuid"])
+                    st.rerun()

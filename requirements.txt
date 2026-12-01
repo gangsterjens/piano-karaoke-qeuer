@@ -1,6 +1,7 @@
-streamlit
+streamlit>=1.67
 supabase
 pandas
 python-dotenv
 lyricsgenius
 streamlit-cookies-controller
+requests

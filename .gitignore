@@ -126,6 +126,8 @@ celerybeat.pid
 # Environments
 .env
 .venv
+.streamlit/secrets.toml
+admin_passwords.txt
 env/
 venv/
 ENV/
