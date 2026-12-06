@@ -6,8 +6,23 @@ that carries one user's auth session would leak it to every other visitor.
 Each rerun builds a cheap, fresh client and restores this session's own
 tokens from st.session_state onto it.
 """
+import secrets
+import string
+
 import streamlit as st
 from supabase import Client, create_client
+
+
+def generate_password(length: int = 16) -> str:
+    alphabet = string.ascii_letters + string.digits
+    while True:
+        pw = "".join(secrets.choice(alphabet) for _ in range(length))
+        if (
+            any(c.islower() for c in pw)
+            and any(c.isupper() for c in pw)
+            and any(c.isdigit() for c in pw)
+        ):
+            return pw
 
 
 def get_user_client(url: str, key: str) -> Client:

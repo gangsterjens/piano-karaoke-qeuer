@@ -10,12 +10,15 @@ each person theirs privately, then delete the file. Nobody's password is
 ever stored anywhere in plaintext; Supabase Auth keeps only a hash, and
 every account is forced to change its password on first login.
 """
-import secrets
-import string
+import sys
 import tomllib
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from supabase import create_client
+
+from src.auth import generate_password
 
 ADMIN_NAMES = ["Vebjørn", "Martin", "Håvard", "Øystein"]
 
@@ -25,18 +28,6 @@ ASCII_MAP = str.maketrans({"æ": "a", "ø": "o", "å": "a"})
 def slug_email(display_name: str) -> str:
     local = display_name.lower().translate(ASCII_MAP)
     return f"{local}@piano-karaoke.local"
-
-
-def generate_password(length: int = 16) -> str:
-    alphabet = string.ascii_letters + string.digits
-    while True:
-        pw = "".join(secrets.choice(alphabet) for _ in range(length))
-        if (
-            any(c.islower() for c in pw)
-            and any(c.isupper() for c in pw)
-            and any(c.isdigit() for c in pw)
-        ):
-            return pw
 
 
 def main() -> None:
