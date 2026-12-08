@@ -154,15 +154,19 @@ class KaraokeDB:
             {"spotify_playlist_id": playlist["spotify_id"]}
         ).eq("id", session_id).execute()
 
-    def list_saved_playlists(self, owner_id: str) -> list:
-        result = (
+    def list_saved_playlists(self, owner_id: str | None = None) -> list:
+        """All playlists anyone has saved (shared across the admin group),
+        most recently synced first. Pass owner_id to filter to just one
+        admin's own uploads instead.
+        """
+        query = (
             self.sb.table("saved_playlists")
-            .select("*")
-            .eq("owner_id", owner_id)
-            .order("created_at", desc=True)
-            .execute()
+            .select("*, profiles(display_name)")
+            .order("updated_at", desc=True)
         )
-        return result.data
+        if owner_id is not None:
+            query = query.eq("owner_id", owner_id)
+        return query.execute().data
 
     def upsert_saved_playlist(self, owner_id: str, playlist: dict) -> None:
         self.sb.table("saved_playlists").upsert(
@@ -172,6 +176,8 @@ class KaraokeDB:
                 "name": playlist["name"],
                 "image_url": playlist.get("image_url"),
                 "track_count": playlist.get("track_count"),
+                "songs": playlist.get("songs", []),
+                "updated_at": _now(),
             },
             on_conflict="owner_id,spotify_playlist_id",
         ).execute()

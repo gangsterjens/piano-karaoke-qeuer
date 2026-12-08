@@ -128,6 +128,7 @@ celerybeat.pid
 .venv
 .streamlit/secrets.toml
 admin_passwords.txt
+.DS_Store
 env/
 venv/
 ENV/

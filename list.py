@@ -105,19 +105,43 @@ with tab_playlist:
                     st.error(str(e))
 
         with sub_existing:
-            saved = db.list_saved_playlists(user["id"])
+            saved = db.list_saved_playlists()
             if not saved:
-                st.write("Du har ikke lastet opp noen spillelister enda.")
+                st.write("Ingen spillelister lagret enda. Last opp en under 'Last opp ny' først.")
             else:
-                saved_options = {p["id"]: f"{p['name']} ({p['track_count']} sanger)" for p in saved}
+                saved_options = {
+                    p["id"]: (
+                        f"{p['name']} — {p['track_count']} sanger"
+                        f" (lagt til av {p['profiles']['display_name'] if p.get('profiles') else '?'})"
+                    )
+                    for p in saved
+                }
                 pick_id = st.selectbox(
                     "Velg spilleliste", options=list(saved_options.keys()), format_func=lambda i: saved_options[i], key="pick_saved"
                 )
+                picked = next(p for p in saved if p["id"] == pick_id)
+
+                songs_df = pd.DataFrame(picked["songs"])
+                if songs_df.empty:
+                    st.caption("Ingen forhåndsvisning lagret for denne spillelisten enda.")
+                else:
+                    if "duration_ms" in songs_df.columns:
+                        songs_df["varighet"] = songs_df["duration_ms"].apply(
+                            lambda ms: f"{int(ms // 60000)}:{int((ms % 60000) // 1000):02d}" if pd.notna(ms) else ""
+                        )
+                    preview_cols = [c for c in ["song", "artist", "varighet"] if c in songs_df.columns]
+                    st.dataframe(
+                        songs_df[preview_cols].rename(columns={"song": "Sang", "artist": "Artist", "varighet": "Varighet"}),
+                        height=380,
+                        use_container_width=True,
+                        hide_index=True,
+                    )
+
                 if st.button("Sett som aktiv", key="use_saved"):
-                    picked = next(p for p in saved if p["id"] == pick_id)
                     try:
                         playlist = spotify.get_playlist(picked["spotify_playlist_id"])
                         db.save_playlist_snapshot(selected_id, playlist)
+                        db.upsert_saved_playlist(user["id"], playlist)
                         st.success(f"'{playlist['name']}' er nå aktiv for {selected['title']}")
                     except SpotifyError as e:
                         st.error(str(e))
