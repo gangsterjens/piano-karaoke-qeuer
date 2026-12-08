@@ -1,5 +1,5 @@
 streamlit>=1.67
-supabase
+supabase==2.22.0
 pandas
 python-dotenv
 lyricsgenius

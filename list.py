@@ -9,15 +9,12 @@ st.set_page_config(page_title="Admin - Piano Karaoke", page_icon="🔐", layout=
 
 URL = st.secrets["API_URL"]
 KEY = st.secrets["API_KEY"]
-# Base URL of the guest-facing app (main.py's deployment). Set this in
-# secrets once that app's URL is known, so shareable links are complete.
-GUEST_APP_URL = st.secrets.get("GUEST_APP_URL", "")
+# Base URL of the guest-facing app (main.py's deployment).
+GUEST_APP_URL = "https://karaoke-qeuer.streamlit.app"
 
 
 def guest_link(slug: str) -> str:
-    if GUEST_APP_URL:
-        return f"{GUEST_APP_URL.rstrip('/')}/{slug}"
-    return f"/{slug}  (legg til GUEST_APP_URL i secrets for en full lenke)"
+    return f"{GUEST_APP_URL}/{slug}"
 
 
 client = auth.require_login(URL, KEY)
