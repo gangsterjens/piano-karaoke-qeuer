@@ -65,7 +65,7 @@ def song_card(db: KaraokeDB, session_id: str, song: dict, user_uuid: str, key: s
             unsafe_allow_html=True,
         )
     with col_action:
-        if st.button("Spill denne", key=key, use_container_width=True):
+        if st.button("Syng denne", key=key, use_container_width=True):
             request_song_dialog(db, session_id, song, user_uuid)
 
 
