@@ -27,7 +27,7 @@ db = KaraokeDB(client)
 header_col, logout_col = st.columns([5, 1])
 header_col.markdown(f"# Admin — {user['display_name']}")
 if logout_col.button("Logg ut"):
-    auth.sign_out()
+    auth.sign_out(URL, KEY)
     st.rerun()
 
 if user["must_change_password"]:
